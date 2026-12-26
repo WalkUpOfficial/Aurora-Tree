@@ -13,6 +13,8 @@ from qt import ROLE_NAME, ROLE_PATH, QtCore, QtGui, QtWidgets
 
 SELECT_BG = QtGui.QColor(204, 232, 255)   # 选中行背景：资源管理器那种浅蓝
 HOVER_BG = QtGui.QColor(229, 241, 251)    # 悬停行背景，比选中再淡一点
+GUIDE_COLOR = QtGui.QColor(140, 140, 140)  # 注册表编辑器那种点线：层级引导线
+ROW_HEIGHT = 22                            # 行高按资源管理器「详细信息」那种密度：紧凑但不挤
 
 
 class _NameDelegate(QtWidgets.QStyledItemDelegate):
@@ -25,6 +27,11 @@ class _NameDelegate(QtWidgets.QStyledItemDelegate):
     def __init__(self, tree):
         super().__init__(tree)
         self._tree = tree
+
+    def sizeHint(self, option, index):
+        """行高按注册表编辑器的排布放大一档：不挤，也不至于松散。"""
+        size = super().sizeHint(option, index)
+        return QtCore.QSize(size.width(), max(ROW_HEIGHT, size.height()))
 
     def paint(self, painter, option, index):
         opt = QtWidgets.QStyleOptionViewItem(option)
@@ -103,10 +110,11 @@ class FinderTree(QtWidgets.QTreeWidget):
 
         self.setHeaderHidden(True)
         self.setMinimumWidth(260)
-        self.setIndentation(18)
+        self.setIndentation(22)
         self.setUniformRowHeights(True)
         self.setTextElideMode(QtCore.Qt.TextElideMode.ElideMiddle)
-        self.setAllColumnsShowFocus(True)
+        # 不给当前行画那圈虚线焦点框：选中只换背景
+        self.setAllColumnsShowFocus(False)
         self.setMouseTracking(True)  # 悬停要能实时刷新整行背景
         self.setExpandsOnDoubleClick(True)
         # 双击是展开 / 打开，改名只走 F2 和新建，所以不让它随手进入编辑
@@ -116,6 +124,59 @@ class FinderTree(QtWidgets.QTreeWidget):
 
         self.currentItemChanged.connect(self._on_current_changed)
         self.itemDoubleClicked.connect(self._on_double_clicked)
+
+    # ---------------- 注册表编辑器那样的层级点线 ----------------
+
+    def _depth(self, index) -> int:
+        depth = 0
+        parent = index.parent()
+        while parent.isValid():
+            depth += 1
+            parent = parent.parent()
+        return depth
+
+    def drawBranches(self, painter, rect, index):
+        """注册表编辑器那种观感：每层一根竖直点线，展开框仍旧交给系统画。
+
+        点线是 regedit 的招牌；展开框不自绘三角形，而是用系统样式的
+        PE_IndicatorBranch 画（只是把尺寸放到看得清的大小，高 DPI / 换主题都不失真）。
+        """
+        depth = self._depth(index)
+        step = self.indentation()
+        if depth:
+            painter.save()
+            pen = QtGui.QPen(GUIDE_COLOR)
+            pen.setStyle(QtCore.Qt.PenStyle.DotLine)
+            pen.setWidth(1)
+            painter.setPen(pen)
+            for level in range(depth):
+                x = rect.left() + level * step + step // 2
+                # 上下各多画 1 像素，行与行之间才接得上，不会断成一节一节
+                painter.drawLine(x, rect.top() - 1, x, rect.bottom() + 1)
+            painter.restore()
+
+        item = self.itemFromIndex(index)
+        if item is None or item.childCount() == 0:
+            return  # 没有子项就不画展开框，跟注册表编辑器一致
+        center_x = rect.left() + depth * step + step // 2
+        center_y = rect.center().y()
+        side = 14
+        option = QtWidgets.QStyleOptionViewItem()
+        option.initFrom(self)
+        option.rect = QtCore.QRect(
+            center_x - side // 2, center_y - side // 2, side, side
+        )
+        option.state |= QtWidgets.QStyle.StateFlag.State_Children
+        if item.isExpanded():
+            option.state |= QtWidgets.QStyle.StateFlag.State_Open
+        else:
+            option.state &= ~QtWidgets.QStyle.StateFlag.State_Open
+        self.style().drawPrimitive(
+            QtWidgets.QStyle.PrimitiveElement.PE_IndicatorBranch,
+            option,
+            painter,
+            self,
+        )
 
     # ---------------- 图标 ----------------
 
@@ -140,14 +201,15 @@ class FinderTree(QtWidgets.QTreeWidget):
 
     @staticmethod
     def _root_label(doc) -> str:
-        if doc.source:
-            return os.path.basename(doc.source)
-        return f"未命名{FILE_SUFFIX}"
+        # 树顶就是这份存储的 root，不拿文件名当节点名（文件名看标题栏和右边路径）
+        return "root"
 
     def set_auto_expand(self, flag: bool) -> None:
         self._auto_expand = bool(flag)
 
     def set_document(self, doc, current_path: str = "/") -> None:
+        # 重建之前先记住哪些文件夹是展开的，重建完照着恢复，别把人家展开的收起来
+        expanded = self._expanded_paths()
         self._doc = doc
         self._loading = True
         self.clear()
@@ -159,10 +221,20 @@ class FinderTree(QtWidgets.QTreeWidget):
         self.addTopLevelItem(root_item)
         self._add_children(root_item, doc.root)
         root_item.setExpanded(True)
+        for item in self._iter_items():
+            if item.data(0, ROLE_PATH) in expanded:
+                item.setExpanded(True)
 
         target = self.find(current_path) or root_item
         self.setCurrentItem(target)
         self.scrollToItem(target)
+        # 只把选中的这一层露出来：它的上级链展开，别的文件夹保持原样（没点过就不展开）
+        parent = target.parent()
+        while parent is not None:
+            parent.setExpanded(True)
+            parent = parent.parent()
+        if self._auto_expand and target.childCount():
+            target.setExpanded(True)
         self._loading = False
 
     def _add_children(self, parent_item, node) -> None:
@@ -176,9 +248,23 @@ class FinderTree(QtWidgets.QTreeWidget):
             item.setToolTip(0, child.path)
             item.setFlags(item.flags() | QtCore.Qt.ItemFlag.ItemIsEditable)
             parent_item.addChild(item)
-            if self._auto_expand:
-                item.setExpanded(True)
             self._add_children(item, child)
+
+    def _iter_items(self):
+        stack = [self.topLevelItem(index) for index in range(self.topLevelItemCount())]
+        while stack:
+            item = stack.pop()
+            if item is None:
+                continue
+            yield item
+            stack.extend(item.child(index) for index in range(item.childCount()))
+
+    def _expanded_paths(self) -> set[str]:
+        return {
+            item.data(0, ROLE_PATH)
+            for item in self._iter_items()
+            if item.isExpanded() and item.data(0, ROLE_PATH)
+        }
 
     def find(self, path: str):
         stack = [self.topLevelItem(index) for index in range(self.topLevelItemCount())]
@@ -196,6 +282,17 @@ class FinderTree(QtWidgets.QTreeWidget):
         if item is None:
             return "/"
         return item.data(0, ROLE_PATH) or "/"
+
+    def select_silently(self, item) -> None:
+        """右键时只高亮这一行，不导航、也不顺手把文件夹展开。"""
+        if item is None:
+            return
+        previous = self._loading
+        self._loading = True
+        try:
+            self.setCurrentItem(item)
+        finally:
+            self._loading = previous
 
     def begin_rename(self, path: str) -> None:
         """像资源管理器那样：名字直接出现在列表里让你改，不弹对话框。"""

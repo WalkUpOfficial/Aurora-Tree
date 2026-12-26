@@ -80,8 +80,8 @@ class ValueDialog(QtWidgets.QDialog):
         self._add_page(TYPE_FLOAT, self.float_edit)
 
         self.bool_box = QtWidgets.QComboBox()
-        self.bool_box.addItem("True（1）", True)
-        self.bool_box.addItem("False（0）", False)
+        self.bool_box.addItem("True", True)
+        self.bool_box.addItem("False", False)
         bool_page = QtWidgets.QWidget()
         bool_row = QtWidgets.QHBoxLayout(bool_page)
         bool_row.addWidget(self.bool_box)

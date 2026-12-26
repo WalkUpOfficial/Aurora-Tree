@@ -1,5 +1,7 @@
-"""Qt 绑定选择、控件样式、item 角色常量。"""
+"""Qt 绑定选择、控件样式、item 角色常量、窗口外观的 Win32 调用。"""
 from __future__ import annotations
+
+import sys
 
 try:  # 优先 PyQt6
     from PyQt6 import QtCore, QtGui, QtWidgets
@@ -32,3 +34,29 @@ def apply_style(app) -> str:
                 pass
             break
     return app.style().objectName()
+
+
+# Windows 11 会给顶层窗口自动加圆角；Win10 是直角。
+# 要 Win10 那种直角，交给 DWM 自己画：DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND。
+DWMWA_WINDOW_CORNER_PREFERENCE = 33
+DWMWCP_DONOTROUND = 1
+
+
+def square_corners(widget) -> bool:
+    """把顶层窗口的圆角关掉（Win11 生效，Win10 上本来就没有，调用无副作用）。"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        hwnd = int(widget.winId())
+        preference = ctypes.c_int(DWMWCP_DONOTROUND)
+        result = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            ctypes.byref(preference),
+            ctypes.sizeof(preference),
+        )
+        return result == 0
+    except Exception:  # 老系统 / 没有 DWM 时安静地保持系统默认
+        return False

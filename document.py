@@ -554,6 +554,29 @@ def dump_node(node: Node, level: int, out: list[str]) -> None:
         dump_node(child, level + 1, out)
 
 
+def clone_node(node: Node, parent: Node | None = None) -> Node:
+    """深拷贝一棵子树，父节点默认断开——复制粘贴、快照都靠它。"""
+    copy = Node(node.name, parent)
+    for name, value in node.values.items():
+        copy.values[name] = value.clone()
+    for name, child in node.children.items():
+        copy.children[name] = clone_node(child, copy)
+    return copy
+
+
+def node_text(node: Node) -> str:
+    """一个节点的确定性文本（不含父级）：哈希、文本查看都用它。"""
+    out = [node.name]
+    for name, value in node.values.items():
+        out.append(INDENT + f"{name} = {format_value(value)}")
+    dump_node(node, 1, out)
+    return "\n".join(out) + "\n"
+
+
+def node_bytes(node: Node) -> bytes:
+    return node_text(node).encode("utf-8")
+
+
 def dump_schema_entry(path: str, entry: SchemaEntry) -> str:
     line = f"{path} = {entry.type}"
     if entry.default is not None:

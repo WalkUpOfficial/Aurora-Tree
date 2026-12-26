@@ -42,6 +42,14 @@ SYSTEM_FILE_KINDS = (
 
 CONTENT_VALUE_NAME = "内容"
 
+# 我们自己的数据文件类型：双击就用内置的值编辑器
+OWN_DATA_SUFFIXES = {".str", ".int", ".num", ".dec", ".hex", ".oct", ".bin"}
+
+
+def opens_with_system(name: str) -> bool:
+    """txt / zip / pptx 这类交给系统默认程序；str / int / bin 这类用值编辑器。"""
+    return os.path.splitext(name)[1].lower() not in OWN_DATA_SUFFIXES
+
 # 这些后缀代表「数据文件 / 普通文件」，其余节点一律当文件夹看。
 # 不能靠「有没有子节点」判断：空文件夹一个子节点都没有，但它是文件夹。
 DATA_SUFFIXES = set(SUFFIX_KINDS) | {
@@ -83,6 +91,31 @@ def is_datafile(node) -> bool:
     if CONTENT_VALUE_NAME in node.values:
         return True
     return is_datafile_name(node.name)
+
+
+# 右边列表「类型」列写的名字，跟资源管理器那样一眼看出是什么文件
+DATA_TYPE_LABELS = {
+    ".str": "文本数据文件",
+    ".text": "文本数据文件",
+    ".txt": "文本文档",
+    ".int": "十进制数据文件",
+    ".num": "十进制数据文件",
+    ".dec": "十进制数据文件",
+    ".hex": "十六进制数据文件",
+    ".oct": "八进制数据文件",
+    ".bin": "二进制数据文件",
+}
+
+
+def type_label_of_name(name: str) -> str:
+    """按后缀给出一句类型说明；办公那几种直接用菜单里的写法。"""
+    suffix = os.path.splitext(name)[1].lower()
+    if suffix in DATA_TYPE_LABELS:
+        return DATA_TYPE_LABELS[suffix]
+    for label, default in SYSTEM_FILE_KINDS:
+        if os.path.splitext(default)[1].lower() == suffix:
+            return label
+    return f"{suffix} 文件" if suffix else "文件"
 
 
 def int_text(number: int, base: int) -> str:

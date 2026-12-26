@@ -6,3 +6,5 @@ __pycache__/
 *.bak
 Thumbs.db
 .DS_Store
+# 打开文件时释放出来的工作区：<文档名>_temp_data/
+*_temp_data/

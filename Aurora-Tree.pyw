@@ -27,6 +27,9 @@ from __future__ import annotations
 
 import sys
 
+# 不生成 __pycache__：仓库目录保持干净（缓存只影响导入速度，删了也无所谓）
+sys.dont_write_bytecode = True
+
 if "--selftest" in sys.argv:
     # 自测不碰 Qt，所以别在它之前把界面模块导进来
     from selftest import run_selftest
